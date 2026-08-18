@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recto — set any page for print</title>
+<style>
+  :root{
+    --workspace:#26272b;
+    --workspace-2:#1e1f22;
+    --rule:#3a3c42;
+    --ui:#c9c7c1;
+    --ui-dim:#83858c;
+    --paper:#fff;
+    --ink:#1a1a18;
+    --pencil:#5c8fd6;
+    --flag:#c8503c;
+    --ui-face: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+    /* live setting values, rewritten by JS */
+    --face: Georgia, "Times New Roman", serif;
+    --size: 11pt;
+    --leading: 1.5;
+    --measure: 4.75in;
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--workspace);
+    color:var(--ui);
+    font-family:var(--ui-face);
+    font-size:15px;
+    -webkit-font-smoothing:antialiased;
+    display:grid;
+    grid-template-columns:300px 1fr;
+  }
+
+  /* ─────────── setting sheet (left panel) ─────────── */
+  .panel{
+    background:var(--workspace-2);
+    border-right:1px solid var(--rule);
+    padding:22px 20px 40px;
+    overflow-y:auto;
+    height:100vh;
+  }
+  .wordmark{
+    font-size:19px; letter-spacing:.14em; text-transform:uppercase;
+    color:#fff; margin:0 0 2px;
+  }
+  .tagline{
+    font-size:12.5px; font-style:italic; color:var(--ui-dim);
+    margin:0 0 22px; line-height:1.4;
+  }
+
+  fieldset{border:0;margin:0 0 20px;padding:0}
+  legend{
+    font-size:10.5px; letter-spacing:.18em; text-transform:uppercase;
+    color:var(--ui-dim); padding:0 0 9px;
+  }
+
+  .field{display:flex;align-items:baseline;gap:6px;margin:0 0 9px}
+  .field > label{font-size:13.5px;white-space:nowrap;color:var(--ui)}
+  .leader{
+    flex:1 1 auto; min-width:10px;
+    border-bottom:1px dotted #4a4c53;
+    transform:translateY(-3px);
+  }
+  .val{font-family:var(--mono);font-size:11.5px;color:var(--pencil);white-space:nowrap}
+
+  input[type=range]{
+    width:100%;margin:2px 0 12px;accent-color:var(--pencil);
+    height:14px;
+  }
+  select, input[type=url], textarea{
+    width:100%; background:#161719; color:var(--ui);
+    border:1px solid var(--rule); border-radius:2px;
+    font-family:var(--ui-face); font-size:13.5px;
+    padding:7px 8px;
+  }
+  select:focus-visible, input:focus-visible, textarea:focus-visible,
+  button:focus-visible, .toggle:focus-within{
+    outline:2px solid var(--pencil); outline-offset:1px;
+  }
+  textarea{font-family:var(--mono);font-size:11.5px;line-height:1.5;resize:vertical;min-height:120px}
+
+  .toggles{display:flex;flex-wrap:wrap;gap:5px}
+  .toggle{position:relative}
+  .toggle input{position:absolute;opacity:0;inset:0;cursor:pointer}
+  .toggle span{
+    display:block;padding:5px 9px;font-size:12px;
+    border:1px solid var(--rule);border-radius:2px;color:var(--ui-dim);
+    cursor:pointer;user-select:none;
+  }
+  .toggle input:checked + span{
+    border-color:var(--pencil);color:#fff;background:rgba(92,143,214,.16);
+  }
+
+  button{
+    font-family:var(--ui-face);font-size:13.5px;
+    background:#161719;color:var(--ui);
+    border:1px solid var(--rule);border-radius:2px;
+    padding:8px 12px;cursor:pointer;
+  }
+  button:hover{border-color:#5d6068;color:#fff}
+  .primary{
+    width:100%;background:var(--pencil);border-color:var(--pencil);color:#0d1420;
+    letter-spacing:.1em;text-transform:uppercase;font-size:11.5px;padding:11px;
+  }
+  .primary:hover{background:#7aa7e2;border-color:#7aa7e2;color:#0d1420}
+  .row{display:flex;gap:6px}
+  .row button{flex:1}
+
+  .note{font-size:12px;line-height:1.5;color:var(--ui-dim);font-style:italic}
+  .note b{font-style:normal;font-weight:normal;color:var(--ui)}
+  .status{font-size:12.5px;line-height:1.45;margin:10px 0 0;min-height:1em}
+  .status.err{color:var(--flag)}
+
+  details.paste{margin-top:8px}
+  details.paste summary{
+    font-size:12.5px;color:var(--ui-dim);cursor:pointer;list-style:none;
+    border-bottom:1px dotted #4a4c53;display:inline-block;
+  }
+  details.paste summary::-webkit-details-marker{display:none}
+  details.paste[open] summary{color:var(--ui)}
+
+  /* ─────────── workspace ─────────── */
+  .stage{
+    height:100vh;overflow-y:auto;padding:44px 32px 90px;
+    display:flex;flex-direction:column;align-items:center;gap:0;
+    background:
+      radial-gradient(120% 90% at 50% 0%, #303237 0%, var(--workspace) 60%);
+  }
+
+  /* the spec slug — pinned to the sheet's edge */
+  .slug{
+    width:var(--sheet-w,8.5in);max-width:100%;
+    display:flex;justify-content:space-between;gap:16px;
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;
+    color:var(--ui-dim);padding:0 2px 7px;
+  }
+  .slug .mark{color:var(--pencil)}
+
+  .sheet{
+    width:var(--sheet-w,8.5in);
+    min-height:var(--sheet-h,11in);
+    max-width:100%;
+    background:var(--paper);
+    color:var(--ink);
+    padding:var(--m-top,.9in) var(--m-side,1.1in) var(--m-bot,1in);
+    box-shadow:0 1px 0 rgba(255,255,255,.06), 0 18px 50px rgba(0,0,0,.45);
+    position:relative;
+  }
+
+  /* ─────────── the typesetting itself ─────────── */
+  .doc{
+    font-family:var(--face);
+    font-size:var(--size);
+    line-height:var(--leading);
+    max-width:var(--measure);
+    margin:0 auto;
+    hyphens:auto;
+    -webkit-hyphens:auto;
+    hanging-punctuation:first last;
+    text-rendering:optimizeLegibility;
+    font-kerning:normal;
+    font-variant-ligatures:common-ligatures;
+  }
+  .doc.cols{max-width:none;column-count:2;column-gap:.34in}
+  .doc.justify p, .doc.justify li{text-align:justify;text-justify:inter-word}
+
+  .doc p{margin:0;orphans:3;widows:3}
+  .doc.indent p + p{text-indent:1.35em}
+  .doc.spaced p + p{margin-top:.62em}
+
+  .doc h1,.doc h2,.doc h3{
+    font-weight:normal;line-height:1.22;
+    margin:1.6em 0 .45em;
+    text-align:left;text-indent:0;
+    break-after:avoid;page-break-after:avoid;
+  }
+  .doc h1{font-size:1.5em}
+  .doc h2{font-size:1.18em;font-style:italic}
+  .doc h3{font-size:1em;letter-spacing:.07em;text-transform:uppercase}
+  .doc h2 + p, .doc h3 + p, .doc h1 + p{text-indent:0 !important}
+
+  .doc blockquote{
+    margin:1em 0 1em 1.6em;font-size:.95em;
+    border:0;text-indent:0;
+  }
+  .doc blockquote p + p{text-indent:1.2em}
+  .doc ul,.doc ol{margin:.9em 0;padding-left:1.5em}
+  .doc li{margin:.25em 0}
+  .doc a{color:inherit;text-decoration:none;border-bottom:.5px solid rgba(26,26,24,.32)}
+  .doc em,.doc i{font-style:italic}
+  .doc figure{margin:1.3em 0;text-indent:0;break-inside:avoid;page-break-inside:avoid}
+  .doc img{max-width:100%;height:auto;display:block;filter:grayscale(1) contrast(1.04)}
+  .doc.color img{filter:none}
+  .doc figcaption{
+    font-size:.76em;font-style:italic;line-height:1.4;
+    margin-top:.45em;color:#4a4a46;text-align:left;
+  }
+  .doc pre{
+    font-family:var(--mono);font-size:.8em;line-height:1.45;
+    white-space:pre-wrap;margin:1em 0;text-indent:0;
+  }
+  .doc hr{border:0;border-top:.5px solid #b9b7b0;margin:1.6em auto;width:30%}
+  .doc table{width:100%;border-collapse:collapse;font-size:.86em;margin:1.2em 0}
+  .doc td,.doc th{border-bottom:.5px solid #c9c7c0;padding:.3em .5em;text-align:left}
+
+  /* drop cap */
+  .doc.dropcap > p:first-of-type::first-letter{
+    float:left;font-size:3.05em;line-height:.84;
+    padding:.06em .085em 0 0;margin-top:.04em;
+  }
+  .doc > p:first-of-type::first-line{font-variant-caps:small-caps;letter-spacing:.03em}
+  .doc.nolead > p:first-of-type::first-line{font-variant-caps:normal;letter-spacing:0}
+
+  /* masthead */
+  .masthead{max-width:var(--measure);margin:0 auto 1.7em;text-align:left}
+  .doc.cols .masthead{max-width:none;column-span:all}
+  .masthead .kicker{
+    font-family:var(--face);font-size:.68em;letter-spacing:.19em;
+    text-transform:uppercase;color:#5c5c56;margin:0 0 1.1em;
+  }
+  .masthead .title{
+    font-family:var(--face);font-weight:normal;
+    font-size:2.15em;line-height:1.08;margin:0 0 .3em;
+    letter-spacing:-.008em;
+  }
+  .masthead .deck{
+    font-size:1.05em;font-style:italic;line-height:1.34;
+    margin:0 0 .8em;color:#3c3c38;
+  }
+  .masthead .byline{
+    font-size:.74em;letter-spacing:.12em;text-transform:uppercase;
+    color:#3c3c38;margin:0;padding-top:.7em;
+    border-top:.5px solid #c4c2bb;
+  }
+
+  /* cover page */
+  .cover{
+    min-height:calc(var(--sheet-h,11in) - var(--m-top,.9in) - var(--m-bot,1in) - 2px);
+    display:flex;flex-direction:column;justify-content:space-between;
+    break-after:page;page-break-after:always;
+    font-family:var(--face);
+  }
+  .cover .rule{border-top:1.5px solid var(--ink);padding-top:10px;font-size:9.5pt;letter-spacing:.19em;text-transform:uppercase}
+  .cover .ct{font-size:31pt;line-height:1.1;margin:0;letter-spacing:-.01em;max-width:5.6in}
+  .cover .cd{font-size:13pt;font-style:italic;line-height:1.35;margin:.55em 0 0;max-width:4.6in;color:#3c3c38}
+  .cover .cmeta{font-size:9pt;line-height:1.7;border-top:.5px solid #b9b7b0;padding-top:10px}
+  .cover .cmeta span{display:block}
+  .cover .cmeta .u{font-family:var(--mono);font-size:8pt;word-break:break-all;color:#55554f}
+
+  /* colophon */
+  .colophon{
+    max-width:var(--measure);margin:2.4em auto 0;padding-top:.8em;
+    border-top:.5px solid #c4c2bb;
+    font-family:var(--face);font-size:8.5pt;line-height:1.55;color:#55554f;
+  }
+  .doc.cols .colophon{max-width:none;column-span:all}
+  .colophon .u{font-family:var(--mono);font-size:7.5pt;word-break:break-all}
+
+  .runfoot{display:none}
+
+  .empty{
+    max-width:var(--measure);margin:0 auto;font-family:var(--face);
+    color:#8d8b84;font-size:12pt;line-height:1.6;font-style:italic;
+  }
+  .empty b{font-style:normal;font-weight:normal;color:var(--ink)}
+
+  @media (max-width:900px){
+    body{grid-template-columns:1fr;height:auto}
+    .panel{height:auto;position:static;border-right:0;border-bottom:1px solid var(--rule)}
+    .stage{height:auto;padding:24px 12px 60px}
+    .sheet,.slug{width:100%}
+    .sheet{padding:.6in .55in}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+  /* ─────────── print ─────────── */
+  @media print{
+    body{display:block;background:#fff;height:auto}
+    .panel,.slug{display:none !important}
+    .stage{display:block;height:auto;overflow:visible;padding:0;background:#fff}
+    .sheet{
+      width:auto;min-height:0;max-width:none;
+      box-shadow:none;padding:0;
+    }
+    .doc a{border-bottom:none}
+    .runfoot.on{
+      display:block;position:fixed;bottom:-.42in;left:0;right:0;
+      text-align:center;font-family:var(--face);
+      font-size:7.5pt;letter-spacing:.16em;text-transform:uppercase;color:#77776f;
+    }
+    .cover{min-height:8.4in}
+  }
+</style>
+<style id="pagerule">@page{size:Letter;margin:.9in 1.1in 1in}</style>
+</head>
+<body>
+
+<aside class="panel">
+  <h1 class="wordmark">Recto</h1>
+  <p class="tagline">Pull an article off the web and set it properly, then print it to PDF.</p>
+
+  <fieldset>
+    <legend>Source</legend>
+    <input type="url" id="url" placeholder="https://…" autocomplete="off" spellcheck="false">
+    <div class="row" style="margin-top:6px">
+      <button class="primary" id="get">Fetch &amp; set</button>
+    </div>
+    <p class="status" id="status"></p>
+    <details class="paste">
+      <summary>Or paste the text yourself</summary>
+      <p class="note" style="margin:9px 0 6px">Plain text or HTML both work. Blank lines become paragraphs.</p>
+      <textarea id="paste" placeholder="Paste here…" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button id="setpaste">Set this text</button>
+      </div>
+    </details>
+  </fieldset>
+
+  <fieldset>
+    <legend>Type</legend>
+    <div class="field"><label for="face">Face</label><i class="leader"></i></div>
+    <select id="face">
+      <option value='Georgia, "Times New Roman", serif' selected>Georgia</option>
+      <option value='"Iowan Old Style", "Palatino Linotype", Palatino, serif'>Palatino / Iowan</option>
+      <option value='"Hoefler Text", "Baskerville", serif'>Hoefler Text</option>
+      <option value='Baskerville, "Libre Baskerville", Georgia, serif'>Baskerville</option>
+      <option value='Charter, "Bitstream Charter", Georgia, serif'>Charter</option>
+      <option value='"Times New Roman", Times, serif'>Times</option>
+      <option value='"Optima", "Gill Sans", "Helvetica Neue", sans-serif'>Optima</option>
+    </select>
+    <div style="height:11px"></div>
+    <div class="field"><label for="size">Size</label><i class="leader"></i><b class="val" id="sizeV">11 pt</b></div>
+    <input type="range" id="size" min="8.5" max="14" step=".25" value="11">
+    <div class="field"><label for="lead">Leading</label><i class="leader"></i><b class="val" id="leadV">16.5 pt</b></div>
+    <input type="range" id="lead" min="1.15" max="1.9" step=".01" value="1.5">
+    <div class="field"><label for="measure">Measure</label><i class="leader"></i><b class="val" id="measV">4.75 in</b></div>
+    <input type="range" id="measure" min="3" max="7" step=".05" value="4.75">
+  </fieldset>
+
+  <fieldset>
+    <legend>Page</legend>
+    <div class="field"><label for="page">Sheet</label><i class="leader"></i></div>
+    <select id="page">
+      <option value="8.5,11,Letter" selected>Letter · 8.5 × 11</option>
+      <option value="8.27,11.69,A4">A4 · 210 × 297</option>
+      <option value="5.83,8.27,A5">A5 · 148 × 210</option>
+      <option value="5.5,8.5,Digest">Digest · 5.5 × 8.5</option>
+      <option value="6,9,6in 9in">Trade · 6 × 9</option>
+    </select>
+    <div style="height:11px"></div>
+    <div class="field"><label for="margin">Margins</label><i class="leader"></i><b class="val" id="marV">normal</b></div>
+    <input type="range" id="margin" min="0" max="2" step="1" value="1">
+  </fieldset>
+
+  <fieldset>
+    <legend>Setting</legend>
+    <div class="toggles">
+      <label class="toggle"><input type="checkbox" id="tJustify" checked><span>Justified</span></label>
+      <label class="toggle"><input type="checkbox" id="tIndent" checked><span>Indents</span></label>
+      <label class="toggle"><input type="checkbox" id="tDrop" checked><span>Drop cap</span></label>
+      <label class="toggle"><input type="checkbox" id="tLead" checked><span>Small-cap lead-in</span></label>
+      <label class="toggle"><input type="checkbox" id="tCols"><span>Two columns</span></label>
+      <label class="toggle"><input type="checkbox" id="tImg" checked><span>Images</span></label>
+      <label class="toggle"><input type="checkbox" id="tColor"><span>Colour images</span></label>
+      <label class="toggle"><input type="checkbox" id="tCover"><span>Cover page</span></label>
+      <label class="toggle"><input type="checkbox" id="tFoot" checked><span>Running foot</span></label>
+      <label class="toggle"><input type="checkbox" id="tSmart" checked><span>Smart quotes</span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Output</legend>
+    <button class="primary" id="print">Print to PDF</button>
+    <p class="note" style="margin-top:10px">In the print dialog choose <b>Save as PDF</b>, set margins to <b>Default</b>, and switch <b>Headers and footers</b> off.</p>
+  </fieldset>
+</aside>
+
+<main class="stage">
+  <div class="slug">
+    <span id="slugL">no document</span>
+    <span class="mark" id="slugR">Georgia 11/16.5 · Letter</span>
+  </div>
+
+  <div class="sheet" id="sheet">
+    <article class="doc justify indent dropcap" id="doc">
+      <div class="empty">
+        <p>Paste a URL in the panel and press <b>Fetch &amp; set</b>. Recto strips the navigation, advertising and share buttons, then sets what's left as a printed page — real text, hyphenated and justified, not a screenshot.</p>
+        <p style="margin-top:.9em">If a site blocks the fetch, open the article, select all, and paste it into the box instead.</p>
+      </div>
+    </article>
+    <div class="runfoot on" id="runfoot"></div>
+  </div>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const doc = $('#doc'), sheet = $('#sheet'), statusEl = $('#status');
+
+  /* ---------- state ---------- */
+  let article = null; // {title, deck, byline, site, url, date, html}
+
+  /* ---------- fetching ---------- */
+  const PROXIES = [
+    u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+    u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+    u => 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u),
+    u => 'https://api.allorigins.win/get?url=' + encodeURIComponent(u)   // JSON wrapper variant
+  ];
+
+  function fetchTimeout(url, ms){
+    const ctl = new AbortController();
+    const t = setTimeout(()=>ctl.abort(), ms);
+    return fetch(url, {redirect:'follow', signal: ctl.signal})
+      .finally(()=>clearTimeout(t));
+  }
+
+  async function fetchHTML(url, progress){
+    let lastErr, instantFails = 0;
+    for (let i = 0; i < PROXIES.length; i++){
+      progress && progress('Fetching\u2026 (route ' + (i+1) + ' of ' + PROXIES.length + ')');
+      const started = Date.now();
+      try{
+        const r = await fetchTimeout(PROXIES[i](url), 12000);
+        if(!r.ok){ lastErr = new Error('HTTP ' + r.status); continue; }
+        let t = await r.text();
+        // allorigins /get wraps the page in JSON
+        if(t.charAt(0) === '{' && t.indexOf('"contents"') > -1){
+          try{ t = JSON.parse(t).contents || ''; }catch(e){}
+        }
+        if(t && t.length > 400) return {kind:'html', text:t};
+        lastErr = new Error('empty response');
+      }catch(e){
+        lastErr = e;
+        if(Date.now() - started < 300) instantFails++;
+      }
+    }
+    // Last resort: jina.ai reader returns the article as clean text.
+    progress && progress('Fetching\u2026 (reader fallback)');
+    try{
+      const r = await fetchTimeout('https://r.jina.ai/' + url, 20000);
+      if(r.ok){
+        const t = await r.text();
+        if(t && t.trim().length > 300) return {kind:'text', text:t};
+      }
+    }catch(e){ lastErr = lastErr || e; }
+
+    const err = lastErr || new Error('unreachable');
+    err.blockedEnv = instantFails >= 3; // every route died instantly: our page can't reach the network at all
+    throw err;
+  }
+
+  /* ---------- extraction ---------- */
+  const JUNK = ['script','style','noscript','iframe','nav','header','footer','aside','form',
+    'button','svg','video','audio','object','embed','template','link','meta[http-equiv]'];
+  const JUNK_HINT = /(^|[\s_-])(nav|menu|sidebar|share|social|comment|promo|advert|\bads?\b|paywall|subscribe|newsletter|related|recirc|recommend|popup|modal|cookie|banner|breadcrumb|toolbar|masthead|byline|author-bio|tags?|footer|header|hidden|skip)([\s_-]|$)/i;
+
+  function absolutise(el, base){
+    el.querySelectorAll('[href]').forEach(a=>{
+      try{ a.setAttribute('href', new URL(a.getAttribute('href'), base).href); }catch(e){}
+    });
+    el.querySelectorAll('img').forEach(img=>{
+      let src = img.getAttribute('src') || img.getAttribute('data-src') ||
+                img.getAttribute('data-original') || img.getAttribute('data-lazy-src') || '';
+      if(!src){
+        const ss = img.getAttribute('srcset') || img.getAttribute('data-srcset');
+        if(ss) src = ss.split(',').pop().trim().split(/\s+/)[0];
+      }
+      if(src){ try{ img.setAttribute('src', new URL(src, base).href); }catch(e){} }
+    });
+  }
+
+  function scoreTree(root){
+    const scores = new Map();
+    const stop = root.body || root;
+    root.querySelectorAll('p, li > p, blockquote, pre').forEach(p=>{
+      const len = (p.textContent||'').trim().length;
+      if(len < 30) return;
+      const links = Array.from(p.querySelectorAll('a'))
+        .reduce((n,a)=>n + (a.textContent||'').length, 0);
+      let pts = Math.min(len, 900) - links * 2.2;
+      if(pts <= 0) return;
+      let node = p.parentElement, depth = 0;
+      while(node && depth < 4 && node !== stop && node.tagName !== 'HTML'){
+        scores.set(node, (scores.get(node)||0) + pts / (depth + 1));
+        node = node.parentElement; depth++;
+      }
+    });
+    let best = null, bestScore = 0;
+    scores.forEach((s, node)=>{
+      const id = ((node.id||'') + ' ' + (node.className||'')).toString();
+      if(JUNK_HINT.test(id)) s *= 0.25;
+      const tag = node.tagName;
+      if(tag === 'ARTICLE' || tag === 'MAIN') s *= 1.4;
+      if(/article|content|story|post|body|entry|prose|longform/i.test(id)) s *= 1.35;
+      if(s > bestScore){ bestScore = s; best = node; }
+    });
+    return best;
+  }
+
+  const KEEP = new Set(['P','H1','H2','H3','H4','H5','H6','UL','OL','LI','BLOCKQUOTE',
+    'FIGURE','FIGCAPTION','IMG','EM','I','STRONG','B','A','BR','HR','PRE','CODE',
+    'SUP','SUB','TABLE','THEAD','TBODY','TR','TD','TH','SMALL','CITE','U','MARK','DL','DT','DD']);
+
+  function clean(node){
+    node.querySelectorAll(JUNK.join(',')).forEach(n=>n.remove());
+    node.querySelectorAll('[class],[id]').forEach(n=>{
+      const s = (n.id||'') + ' ' + (n.className||'');
+      if(JUNK_HINT.test(s) && (n.textContent||'').trim().length < 400) n.remove();
+    });
+    node.querySelectorAll('[aria-hidden="true"],[hidden],[role="button"],[role="navigation"],[role="complementary"]').forEach(n=>n.remove());
+
+    // demote headings by one level (the article title is the h1)
+    node.querySelectorAll('h1').forEach(h=>{
+      const h2 = document.createElement('h2');
+      h2.innerHTML = h.innerHTML; h.replaceWith(h2);
+    });
+
+    // strip attributes and unwrap anything we don't set
+    Array.from(node.querySelectorAll('*')).forEach(el=>{
+      if(!KEEP.has(el.tagName)){
+        const parent = el.parentNode;
+        if(!parent) return;
+        while(el.firstChild) parent.insertBefore(el.firstChild, el);
+        el.remove();
+        return;
+      }
+      Array.from(el.attributes).forEach(a=>{
+        const keep = (el.tagName === 'A' && a.name === 'href') ||
+                     (el.tagName === 'IMG' && (a.name === 'src' || a.name === 'alt'));
+        if(!keep) el.removeAttribute(a.name);
+      });
+    });
+
+    // drop spacer / tracking images
+    node.querySelectorAll('img').forEach(img=>{
+      const src = img.getAttribute('src')||'';
+      if(!src || /^data:image\/gif/.test(src) || /pixel|spacer|1x1|tracking|beacon|avatar|logo/i.test(src)) img.remove();
+    });
+
+    // wrap loose images in figures, using alt as caption
+    node.querySelectorAll('img').forEach(img=>{
+      if(img.closest('figure')) return;
+      const fig = document.createElement('figure');
+      img.replaceWith(fig); fig.appendChild(img);
+      const alt = (img.getAttribute('alt')||'').trim();
+      if(alt.length > 12){
+        const cap = document.createElement('figcaption');
+        cap.textContent = alt; fig.appendChild(cap);
+      }
+    });
+
+    // remove empties
+    let pass = 3;
+    while(pass--){
+      node.querySelectorAll('p,li,blockquote,figure,td,h2,h3,h4').forEach(el=>{
+        if(!el.querySelector('img') && !(el.textContent||'').trim()) el.remove();
+      });
+    }
+    return node;
+  }
+
+  function meta(d, names){
+    for(const n of names){
+      const el = d.querySelector('meta[property="'+n+'"], meta[name="'+n+'"]');
+      const c = el && el.getAttribute('content');
+      if(c && c.trim()) return c.trim();
+    }
+    return '';
+  }
+
+  function extract(html, url){
+    const d = new DOMParser().parseFromString(html, 'text/html');
+    const base = (d.querySelector('base[href]')||{}).href || url;
+    absolutise(d.body, base);
+
+    const title = meta(d, ['og:title','twitter:title']) ||
+                  (d.querySelector('h1') && d.querySelector('h1').textContent.trim()) ||
+                  (d.title||'').split(/ [|—–-] /)[0].trim() || 'Untitled';
+    const deck = meta(d, ['og:description','description','twitter:description']);
+    const byline = meta(d, ['author','article:author','byl','parsely-author']) ||
+                   (d.querySelector('[rel="author"], .byline__name, .author-name') || {}).textContent || '';
+    const site = meta(d, ['og:site_name']) || new URL(url).hostname.replace(/^www\./,'');
+    const date = meta(d, ['article:published_time','date','pubdate','parsely-pub-date']) ||
+                 (d.querySelector('time[datetime]') || {}).getAttribute?.('datetime') || '';
+
+    const body = scoreTree(d);
+    if(!body) throw new Error('no article body found');
+    const holder = document.createElement('div');
+    holder.innerHTML = body.innerHTML;
+    clean(holder);
+
+    // drop a leading duplicate of the title
+    const first = holder.firstElementChild;
+    if(first && /^H[2-4]$/.test(first.tagName) &&
+       first.textContent.trim().slice(0,40) === title.slice(0,40)) first.remove();
+
+    if((holder.textContent||'').trim().length < 250) throw new Error('too little text found');
+    return {title, deck, byline: byline.trim().replace(/^by\s+/i,''), site, url, date, html: holder.innerHTML};
+  }
+
+  /* ---------- reader-text fallback (jina returns markdown-ish text) ---------- */
+  function extractFromReaderText(raw, url){
+    let title = '', lines = raw.split('\n');
+    // jina prefixes "Title: …" / "URL Source: …" / "Markdown Content:" headers
+    let start = 0;
+    for(let i = 0; i < Math.min(lines.length, 8); i++){
+      const m = lines[i].match(/^Title:\s*(.+)/i);
+      if(m) title = m[1].trim();
+      if(/^Markdown Content:/i.test(lines[i])){ start = i + 1; break; }
+    }
+    let body = lines.slice(start).join('\n').trim();
+    // strip markdown images and collapse links to their text
+    body = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+               .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    const blocks = body.split(/\n\s*\n/).map(b=>b.trim()).filter(Boolean);
+    const out = [];
+    for(const b of blocks){
+      const h = b.match(/^(#{1,4})\s+(.*)/);
+      if(h){
+        const ht = h[2].trim();
+        if(!title){ title = ht; continue; }
+        if(out.length === 0 && ht.slice(0,40) === title.slice(0,40)) continue;
+        out.push('<h' + Math.min(h[1].length + 1, 4) + '>' + esc(ht) + '</h' + Math.min(h[1].length + 1, 4) + '>');
+      }else if(/^>\s?/.test(b)){
+        out.push('<blockquote><p>' + esc(b.replace(/^>\s?/gm,'')).replace(/\n/g,' ') + '</p></blockquote>');
+      }else if(/^([-*+]|\d+\.)\s/.test(b)){
+        const items = b.split('\n').map(l=>l.replace(/^([-*+]|\d+\.)\s+/,'').trim()).filter(Boolean);
+        out.push('<ul>' + items.map(i=>'<li>' + esc(i) + '</li>').join('') + '</ul>');
+      }else{
+        out.push('<p>' + esc(b).replace(/\n/g,' ') + '</p>');
+      }
+    }
+    const html = out.join('');
+    if(html.replace(/<[^>]+>/g,'').trim().length < 250) throw new Error('too little text found');
+    let site = '';
+    try{ site = new URL(url).hostname.replace(/^www\./,''); }catch(e){}
+    return {title: title || 'Untitled', deck:'', byline:'', site, url, date:'', html};
+  }
+
+  function smarten(root){
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while(walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(n=>{
+      if(n.parentElement && n.parentElement.closest('pre, code')) return;
+      let t = n.nodeValue;
+      t = t.replace(/\.\.\./g, '\u2026')
+           .replace(/(\d)\s?-\s?(\d)/g, '$1\u2013$2')
+           .replace(/\s--\s/g, '\u2009\u2014\u2009')
+           .replace(/\s—\s/g, '\u2009\u2014\u2009')
+           .replace(/(^|[\s(\[{\u2014\u2013"])'/g, '$1\u2018')
+           .replace(/'/g, '\u2019')
+           .replace(/(^|[\s(\[{\u2014\u2013])"/g, '$1\u201c')
+           .replace(/"/g, '\u201d')
+           .replace(/\b(Mr|Mrs|Ms|Dr|St|Prof)\.\s/g, '$1.\u00a0')
+           .replace(/\s+([;:!?])/g, '$1');
+      n.nodeValue = t;
+    });
+  }
+
+  function fmtDate(s){
+    if(!s) return '';
+    const d = new Date(s);
+    if(isNaN(d)) return '';
+    return d.toLocaleDateString('en-US', {year:'numeric', month:'long', day:'numeric'});
+  }
+
+  /* ---------- rendering ---------- */
+  function render(){
+    if(!article){ return; }
+    const t = id => $(id).checked;
+    const parts = [];
+
+    if(t('#tCover')){
+      parts.push(
+        '<section class="cover">' +
+          '<div class="rule">' + esc(article.site || 'Reprint') + '</div>' +
+          '<div><h1 class="ct">' + esc(article.title) + '</h1>' +
+            (article.deck ? '<p class="cd">' + esc(article.deck) + '</p>' : '') + '</div>' +
+          '<div class="cmeta">' +
+            (article.byline ? '<span>' + esc(article.byline) + '</span>' : '') +
+            (fmtDate(article.date) ? '<span>' + fmtDate(article.date) + '</span>' : '') +
+            '<span class="u">' + esc(article.url) + '</span>' +
+          '</div>' +
+        '</section>');
+    }
+
+    parts.push(
+      '<header class="masthead">' +
+        (article.site ? '<p class="kicker">' + esc(article.site) + '</p>' : '') +
+        '<h1 class="title">' + esc(article.title) + '</h1>' +
+        (article.deck && !t('#tCover') ? '<p class="deck">' + esc(article.deck) + '</p>' : '') +
+        ((article.byline || article.date)
+          ? '<p class="byline">' + [esc(article.byline), fmtDate(article.date)].filter(Boolean).join(' \u00b7 ') + '</p>'
+          : '') +
+      '</header>');
+
+    parts.push(article.html);
+
+    parts.push(
+      '<footer class="colophon">' +
+        'Set in ' + faceName() + ' with Recto, ' +
+        new Date().toLocaleDateString('en-US', {year:'numeric', month:'long', day:'numeric'}) +
+        '. Source: <span class="u">' + esc(article.url) + '</span>' +
+      '</footer>');
+
+    doc.innerHTML = parts.join('');
+    if(!t('#tImg')) doc.querySelectorAll('figure').forEach(f=>f.remove());
+    if(t('#tSmart')) smarten(doc);
+    $('#runfoot').textContent = article.title;
+    applyClasses();
+    updateSlug();
+  }
+
+  function esc(s){
+    return String(s||'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  }
+  function faceName(){
+    return $('#face').options[$('#face').selectedIndex].text;
+  }
+
+  /* ---------- controls ---------- */
+  const MARGINS = [
+    {name:'narrow', t:.6,  s:.7,  b:.75},
+    {name:'normal', t:.9,  s:1.1, b:1.0},
+    {name:'wide',   t:1.15, s:1.5, b:1.25}
+  ];
+
+  function applyClasses(){
+    const t = id => $(id).checked;
+    doc.classList.toggle('justify', t('#tJustify'));
+    doc.classList.toggle('indent', t('#tIndent'));
+    doc.classList.toggle('spaced', !t('#tIndent'));
+    doc.classList.toggle('dropcap', t('#tDrop'));
+    doc.classList.toggle('nolead', !t('#tLead'));
+    doc.classList.toggle('cols', t('#tCols'));
+    doc.classList.toggle('color', t('#tColor'));
+    $('#runfoot').classList.toggle('on', t('#tFoot'));
+  }
+
+  function applyMetrics(){
+    const r = document.documentElement.style;
+    const size = parseFloat($('#size').value);
+    const lead = parseFloat($('#lead').value);
+    const meas = parseFloat($('#measure').value);
+    const [w, h, pg] = $('#page').value.split(',');
+    const m = MARGINS[parseInt($('#margin').value, 10)];
+    const scale = parseFloat(w) < 7 ? 0.72 : 1;   // tighter margins on small sheets
+    const mt = (m.t * scale).toFixed(2), ms = (m.s * scale).toFixed(2), mb = (m.b * scale).toFixed(2);
+
+    r.setProperty('--face', $('#face').value);
+    r.setProperty('--size', size + 'pt');
+    r.setProperty('--leading', lead);
+    r.setProperty('--sheet-w', w + 'in');
+    r.setProperty('--sheet-h', h + 'in');
+    r.setProperty('--m-top', mt + 'in');
+    r.setProperty('--m-side', ms + 'in');
+    r.setProperty('--m-bot', mb + 'in');
+
+    const maxMeasure = parseFloat(w) - ms * 2;
+    const used = Math.min(meas, maxMeasure);
+    r.setProperty('--measure', used.toFixed(2) + 'in');
+
+    $('#pagerule').textContent = '@page{size:' + pg + ';margin:' + mt + 'in ' + ms + 'in ' + mb + 'in}';
+
+    $('#sizeV').textContent = size + ' pt';
+    $('#leadV').textContent = (size * lead).toFixed(1) + ' pt';
+    $('#measV').textContent = used.toFixed(2) + ' in';
+    $('#marV').textContent = m.name;
+    updateSlug();
+  }
+
+  function updateSlug(){
+    const size = parseFloat($('#size').value);
+    const lead = (size * parseFloat($('#lead').value)).toFixed(1);
+    const pg = $('#page').options[$('#page').selectedIndex].text.split(' ·')[0];
+    $('#slugR').textContent = faceName() + ' ' + size + '/' + lead + ' \u00b7 ' + pg +
+      ($('#tCols').checked ? ' \u00b7 2 col' : '');
+    if(article){
+      const words = (doc.textContent||'').trim().split(/\s+/).length;
+      $('#slugL').textContent = words.toLocaleString() + ' words \u00b7 ' +
+        Math.max(1, Math.round(words / 260)) + ' min \u00b7 ' + (article.site || '');
+    }
+  }
+
+  function say(msg, isErr){
+    statusEl.textContent = msg || '';
+    statusEl.classList.toggle('err', !!isErr);
+  }
+
+  /* ---------- events ---------- */
+  $('#get').addEventListener('click', async ()=>{
+    let url = $('#url').value.trim();
+    if(!url){ say('Enter a URL first.', true); return; }
+    if(!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    say('Fetching\u2026');
+    $('#get').disabled = true;
+    try{
+      const got = await fetchHTML(url, say);
+      say('Reading\u2026');
+      article = (got.kind === 'text')
+        ? extractFromReaderText(got.text, url)
+        : extract(got.text, url);
+      render();
+      say('Set. ' + (doc.textContent.trim().split(/\s+/).length).toLocaleString() + ' words.');
+      window.scrollTo({top:0});
+    }catch(e){
+      if(e.blockedEnv){
+        say('This page can\u2019t reach the network from here \u2014 it\u2019s probably running inside a sandboxed preview. Download the file and open it directly in your browser, then try again.', true);
+      }else{
+        say('Could not read that page (' + (e.name === 'AbortError' ? 'timed out' : e.message) + '). The site is likely blocking proxies \u2014 open the article, copy the text, and paste it below.', true);
+      }
+    }finally{
+      $('#get').disabled = false;
+    }
+  });
+
+  $('#url').addEventListener('keydown', e=>{ if(e.key === 'Enter') $('#get').click(); });
+
+  $('#setpaste').addEventListener('click', ()=>{
+    const raw = $('#paste').value.trim();
+    if(!raw){ say('Nothing pasted yet.', true); return; }
+    const holder = document.createElement('div');
+    if(/<(p|div|article|h[1-6]|br|section)\b/i.test(raw)){
+      holder.innerHTML = raw;
+      clean(holder);
+    }else{
+      holder.innerHTML = raw.split(/\n\s*\n/).map(b=>{
+        const line = b.trim();
+        if(!line) return '';
+        if(line.length < 70 && !/[.?!,;:]$/.test(line)) return '<h2>' + esc(line) + '</h2>';
+        return '<p>' + esc(line).replace(/\n/g, ' ') + '</p>';
+      }).join('');
+    }
+    const firstH = holder.querySelector('h2, h3');
+    let title = 'Untitled';
+    if(firstH && firstH === holder.firstElementChild){ title = firstH.textContent.trim(); firstH.remove(); }
+    article = {title, deck:'', byline:'', site:'', url: $('#url').value.trim(), date:'', html: holder.innerHTML};
+    render();
+    say('Set from pasted text.');
+  });
+
+  $('#print').addEventListener('click', ()=>window.print());
+
+  ['#face','#page'].forEach(s=>$(s).addEventListener('change', ()=>{ applyMetrics(); render(); }));
+  ['#size','#lead','#measure','#margin'].forEach(s=>$(s).addEventListener('input', applyMetrics));
+  document.querySelectorAll('.toggles input').forEach(el=>{
+    el.addEventListener('change', ()=>{ article ? render() : applyClasses(); updateSlug(); });
+  });
+
+  applyMetrics();
+  applyClasses();
+})();
+</script>
+</body>
+</html>
